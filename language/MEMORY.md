@@ -1,0 +1,1 @@
+- [Project Initialization](memory/project-init.md) — initial directory structure
