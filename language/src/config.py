@@ -29,9 +29,16 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30 * 24 * 60  # 30 days
 
+    # LLM Provider
+    llm_provider: str = Field(default="anthropic", alias="LLM_PROVIDER")  # anthropic, groq
+
     # Anthropic/Claude
     anthropic_api_key: str = Field(default="", alias="ANTHROPIC_API_KEY")
     anthropic_model: str = "claude-sonnet-4-20250514"
+
+    # Groq
+    groq_api_key: str = Field(default="", alias="GROQ_API_KEY")
+    groq_model: str = "llama-3.3-70b-versatile"
 
     # Frontend
     frontend_url: str = Field(default="http://localhost:8501", alias="FRONTEND_URL")

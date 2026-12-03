@@ -53,7 +53,7 @@ class Lesson(Base):
 
     # Structured content (JSON)
     content = Column(JSON, nullable=False)  # Lesson-specific structure
-    metadata = Column(JSON, nullable=True)  # Additional metadata
+    lesson_metadata = Column(JSON, nullable=True)  # Additional metadata
 
     # Status
     is_published = Column(Boolean, default=True, nullable=False)

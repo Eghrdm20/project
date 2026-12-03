@@ -12,6 +12,7 @@ aiosqlite==0.20.0
 
 # LLM
 anthropic==0.45.0
+groq==0.7.0
 
 # Auth
 python-jose==3.3.0
@@ -25,7 +26,7 @@ email-validator==2.2.0
 
 # Frontend (Streamlit for rapid development)
 streamlit==1.41.0
-streamlit-option-menu==0.3.11
+streamlit-option-menu>=0.3.6
 
 # Testing
 pytest==8.3.0

@@ -1,17 +1,24 @@
-"""LLM service for Anthropic/Claude integration."""
+"""LLM service supporting multiple providers (Anthropic, Groq)."""
 from typing import Optional, List, Dict, Any, AsyncGenerator
 import json
 from anthropic import AsyncAnthropic
+from groq import AsyncGroq
 from src.config import settings
 from src.models.conversation import Message, MessageRole
 
 
 class LLMService:
-    """Service for interacting with Anthropic's Claude API."""
+    """Service for interacting with LLM APIs (Anthropic Claude, Groq)."""
 
     def __init__(self):
-        self.client = AsyncAnthropic(api_key=settings.anthropic_api_key)
-        self.model = settings.anthropic_model
+        self.provider = settings.llm_provider.lower()
+
+        if self.provider == "groq":
+            self.client = AsyncGroq(api_key=settings.groq_api_key)
+            self.model = settings.groq_model
+        else:  # anthropic (default)
+            self.client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+            self.model = settings.anthropic_model
 
     # System prompts for different scenarios
     SYSTEM_PROMPTS = {
@@ -98,12 +105,26 @@ Level: {proficiency_level}""",
         )
 
     def _format_messages(self, messages: List[Message]) -> List[Dict[str, str]]:
-        """Convert database messages to Anthropic format."""
+        """Convert database messages to LLM format."""
         formatted = []
         for msg in messages:
             role = "user" if msg.role == MessageRole.USER else "assistant"
             formatted.append({"role": role, "content": msg.content})
         return formatted
+
+    def _create_chat_completion(self, **kwargs):
+        """Create chat completion with provider-specific client."""
+        if self.provider == "groq":
+            return self.client.chat.completions.create(**kwargs)
+        else:  # anthropic
+            return self.client.messages.create(**kwargs)
+
+    def _create_stream(self, **kwargs):
+        """Create stream with provider-specific client."""
+        if self.provider == "groq":
+            return self.client.chat.completions.create(**kwargs)
+        else:  # anthropic
+            return self.client.messages.create(**kwargs)
 
     async def chat(
         self,
@@ -124,15 +145,25 @@ Level: {proficiency_level}""",
 
         formatted_messages = self._format_messages(messages)
 
-        response = await self.client.messages.create(
-            model=self.model,
-            system=system_prompt,
-            messages=formatted_messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-
-        return response.content[0].text
+        if self.provider == "groq":
+            # Groq uses OpenAI-compatible format
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "system", "content": system_prompt}] + formatted_messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            return response.choices[0].message.content
+        else:
+            # Anthropic format
+            response = await self.client.messages.create(
+                model=self.model,
+                system=system_prompt,
+                messages=formatted_messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            return response.content[0].text
 
     async def chat_stream(
         self,
@@ -153,18 +184,32 @@ Level: {proficiency_level}""",
 
         formatted_messages = self._format_messages(messages)
 
-        stream = await self.client.messages.create(
-            model=self.model,
-            system=system_prompt,
-            messages=formatted_messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            stream=True,
-        )
+        if self.provider == "groq":
+            # Groq streaming
+            stream = await self.client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "system", "content": system_prompt}] + formatted_messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True,
+            )
+            async for chunk in stream:
+                if chunk.choices[0].delta.content:
+                    yield chunk.choices[0].delta.content
+        else:
+            # Anthropic streaming
+            stream = await self.client.messages.create(
+                model=self.model,
+                system=system_prompt,
+                messages=formatted_messages,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                stream=True,
+            )
 
-        async for chunk in stream:
-            if chunk.type == "content_block_delta":
-                yield chunk.delta.text
+            async for chunk in stream:
+                if chunk.type == "content_block_delta":
+                    yield chunk.delta.text
 
     async def generate_lesson(
         self,
@@ -203,23 +248,36 @@ Return a JSON object with this structure:
     ]
 }}"""
 
-        response = await self.client.messages.create(
-            model=self.model,
-            system="You are an expert language curriculum designer. Create structured, pedagogically sound lessons.",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.5,
-            max_tokens=3000,
-        )
+        if self.provider == "groq":
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": "You are an expert language curriculum designer. Create structured, pedagogically sound lessons."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.5,
+                max_tokens=3000,
+            )
+            content = response.choices[0].message.content
+        else:
+            response = await self.client.messages.create(
+                model=self.model,
+                system="You are an expert language curriculum designer. Create structured, pedagogically sound lessons.",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.5,
+                max_tokens=3000,
+            )
+            content = response.content[0].text
 
         try:
-            return json.loads(response.content[0].text)
+            return json.loads(content)
         except json.JSONDecodeError:
             # Fallback if JSON parsing fails
             return {
                 "title": topic,
                 "description": f"Learn about {topic}",
                 "objectives": [],
-                "content": {"explanation": response.content[0].text},
+                "content": {"explanation": content},
                 "exercises": [],
                 "vocabulary": [],
             }
@@ -251,16 +309,29 @@ Return JSON:
     "cefr_level": "estimated CEFR level of the text"
 }}"""
 
-        response = await self.client.messages.create(
-            model=self.model,
-            system="You are an expert language analyzer. Provide accurate corrections and explanations.",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.3,
-            max_tokens=1500,
-        )
+        if self.provider == "groq":
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": "You are an expert language analyzer. Provide accurate corrections and explanations."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.3,
+                max_tokens=1500,
+            )
+            content = response.choices[0].message.content
+        else:
+            response = await self.client.messages.create(
+                model=self.model,
+                system="You are an expert language analyzer. Provide accurate corrections and explanations.",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.3,
+                max_tokens=1500,
+            )
+            content = response.content[0].text
 
         try:
-            return json.loads(response.content[0].text)
+            return json.loads(content)
         except json.JSONDecodeError:
             return {
                 "corrected_text": user_text,
@@ -294,16 +365,29 @@ Return JSON array:
     }}
 ]"""
 
-        response = await self.client.messages.create(
-            model=self.model,
-            system="You are a vocabulary curriculum designer. Create useful, level-appropriate vocabulary with accurate IPA.",
-            messages=[{"role": "user", "content": prompt}],
-            temperature=0.5,
-            max_tokens=2000,
-        )
+        if self.provider == "groq":
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": "You are a vocabulary curriculum designer. Create useful, level-appropriate vocabulary with accurate IPA."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.5,
+                max_tokens=2000,
+            )
+            content = response.choices[0].message.content
+        else:
+            response = await self.client.messages.create(
+                model=self.model,
+                system="You are a vocabulary curriculum designer. Create useful, level-appropriate vocabulary with accurate IPA.",
+                messages=[{"role": "user", "content": prompt}],
+                temperature=0.5,
+                max_tokens=2000,
+            )
+            content = response.content[0].text
 
         try:
-            return json.loads(response.content[0].text)
+            return json.loads(content)
         except json.JSONDecodeError:
             return []
 

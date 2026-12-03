@@ -15,11 +15,19 @@ if [ ! -f .env ]; then
     exit 1
 fi
 
-# Check for API key
-if grep -q "your-anthropic-api-key-here" .env; then
-    echo "⚠️  ANTHROPIC_API_KEY not set in .env"
-    echo "   Please edit .env and add your Anthropic API key"
-    exit 1
+# Check for API key (supports both Anthropic and Groq)
+if grep -q "LLM_PROVIDER=groq" .env; then
+    if grep -q "your-groq-api-key-here" .env; then
+        echo "⚠️  GROQ_API_KEY not set in .env"
+        echo "   Please edit .env and add your Groq API key (get free at https://console.groq.com)"
+        exit 1
+    fi
+else
+    if grep -q "your-anthropic-api-key-here" .env; then
+        echo "⚠️  ANTHROPIC_API_KEY not set in .env"
+        echo "   Please edit .env and add your Anthropic API key"
+        exit 1
+    fi
 fi
 
 echo "✅ Environment configured"
